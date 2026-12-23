@@ -21,8 +21,11 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
+import org.springframework.core.SpringProperties;
 import org.springframework.core.convert.support.DefaultConversionService;
 import org.springframework.data.web.ProjectingJackson2HttpMessageConverterUnitTests.SampleInterface;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.ServletWebRequest;
 
 /**
  * Unit tests for {@link ProxyingHandlerMethodArgumentResolver}.
@@ -72,14 +75,66 @@ public class ProxyingHandlerMethodArgumentResolverUnitTests {
 		assertThat(resolver.supportsParameter(parameter)).isFalse();
 	}
 
+	@Test // GH-3495
+	void limitsCollectionSizeWhenBindingProjection() throws Exception {
+
+		var request = new MockHttpServletRequest();
+		request.addParameter("names[1023]", "Dave");
+		request.addParameter("values[" + (Integer.MAX_VALUE - 1) + "]", "Dave");
+
+		var result = (PayloadWithCollection) resolver.createAttribute("payload", payloadParameter(), null,
+				new ServletWebRequest(request));
+
+		assertThat(result.getNames()).hasSize(1024).endsWith("Dave");
+		assertThat(result.getValues()).isEmpty();
+	}
+
+	@Test // GH-3495
+	void honorsCollectionSizeLimitConfiguredViaSpringProperties() throws Exception {
+
+		SpringProperties.setProperty(ProxyingHandlerMethodArgumentResolver.COLLECTION_SIZE_LIMIT_PARAM, "10");
+
+		try {
+
+			var resolver = new ProxyingHandlerMethodArgumentResolver(() -> new DefaultConversionService(), true);
+
+			var request = new MockHttpServletRequest();
+			request.addParameter("names[9]", "Dave");
+			request.addParameter("values[10]", "Dave");
+
+			var result = (PayloadWithCollection) resolver.createAttribute("payload", payloadParameter(), null,
+					new ServletWebRequest(request));
+
+			assertThat(result.getNames()).hasSize(10).endsWith("Dave");
+			assertThat(result.getValues()).isEmpty();
+
+		} finally {
+			SpringProperties.setProperty(ProxyingHandlerMethodArgumentResolver.COLLECTION_SIZE_LIMIT_PARAM, null);
+		}
+	}
+
+	private static MethodParameter payloadParameter() throws Exception {
+		return new MethodParameter(Controller.class.getMethod("with", PayloadWithCollection.class), 0);
+	}
+
 	@ProjectedPayload
 	interface AnnotatedInterface {}
 
 	interface UnannotatedInterface {}
 
+	@ProjectedPayload
+	interface PayloadWithCollection {
+
+		List<String> getNames();
+
+		List<String> getValues();
+	}
+
 	interface Controller {
 
 		void with(AnnotatedInterface param);
+
+		void with(PayloadWithCollection param);
 
 		void with(UnannotatedInterface param);
 
