@@ -31,10 +31,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.MutablePropertyValues;
 import org.springframework.beans.NotWritablePropertyException;
 import org.springframework.beans.PropertyValues;
+import org.springframework.data.util.Lazy;
+import org.springframework.data.util.TypeInformation;
 import org.springframework.expression.spel.SpelEvaluationException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.format.support.DefaultFormattingConversionService;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Unit tests for {@link MapDataBinder}.
@@ -94,6 +97,24 @@ class MapDataBinderUnitTests {
 		values.add("somethingWeird", "Value");
 
 		assertThat(bind(values)).isEqualTo(Collections.emptyMap());
+	}
+
+	@Test // GH-3492
+	@SuppressWarnings("unchecked")
+	void doesNotRetainUnknownPropertyNamesInTypeMetadata() {
+
+		var type = TypeInformation.of(Root.class);
+		var values = new MutablePropertyValues();
+
+		for (int i = 0; i < 1000; i++) {
+			values.add("attackerSupplied" + i, "Value");
+		}
+
+		assertThat(bind(values)).isEqualTo(Collections.emptyMap());
+
+		var properties = (Lazy<Map<String, ?>>) ReflectionTestUtils.getField(type, "fields");
+
+		assertThat(properties.get().keySet()).contains("foo", "bar").noneMatch(it -> it.startsWith("attacker"));
 	}
 
 	@Test // DATACMNS-1264

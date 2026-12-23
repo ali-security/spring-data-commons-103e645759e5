@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assumptions.*;
 import static org.springframework.test.util.ReflectionTestUtils.*;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import org.springframework.data.querydsl.SimpleEntityPathResolver;
 import org.springframework.data.querydsl.User;
 import org.springframework.data.querydsl.UserWrapper;
 import org.springframework.data.querydsl.Users;
+import org.springframework.data.util.Lazy;
 import org.springframework.data.util.TypeInformation;
 import org.springframework.data.util.Version;
 import org.springframework.format.support.DefaultFormattingConversionService;
@@ -141,6 +143,22 @@ class QuerydslPredicateBuilderUnitTests {
 		var predicate = builder.getPredicate(USER_TYPE, values, DEFAULT_BINDINGS);
 
 		assertThat(predicate).isEqualTo(QUser.user.firstname.eq("rand"));
+	}
+
+	@Test // GH-3492
+	@SuppressWarnings("unchecked")
+	void doesNotRetainUnknownPropertyNamesInTypeMetadata() {
+
+		for (int i = 0; i < 1000; i++) {
+			values.add("attackerSupplied" + i, "value");
+		}
+
+		assertThat(QuerydslPredicateBuilder.isEmpty(builder.getPredicate(USER_TYPE, values, DEFAULT_BINDINGS))).isTrue();
+
+		var properties = (Lazy<Map<String, ?>>) getField(USER_TYPE, "fields");
+
+		assertThat(properties.get().keySet()).contains("firstname", "lastname")
+				.noneMatch(it -> it.startsWith("attacker"));
 	}
 
 	@Test // DATACMNS-669
